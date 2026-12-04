@@ -11,7 +11,7 @@ namespace SqlServer.RemoteStreamBackup;
 
 /// <summary>
 /// Executes SQL Server backups and transfers resulting <c>.bak</c> files to a local folder:
-/// uses fast local file copy when SQL Server is on the same host, or streams over TCP 1433
+/// uses local file copy when SQL Server is on the same host and accessible, or streams over TCP 1433
 /// via <c>OPENROWSET(BULK, SINGLE_BLOB)</c> (with automatic striped multi-file fallback above 1.4 GiB)
 /// when connected to a remote SQL Server without SMB shares.
 /// </summary>
@@ -47,7 +47,9 @@ public sealed class RemoteSqlBackupClient
                         THEN SUBSTRING(physical_name, 1, CHARINDEX(N'\data\', LOWER(physical_name))) + N'Backup\'
                     WHEN CHARINDEX(N'/data/', LOWER(physical_name)) > 0
                         THEN SUBSTRING(physical_name, 1, CHARINDEX(N'/data/', LOWER(physical_name))) + N'Backup/'
-                    ELSE SUBSTRING(physical_name, 1, CHARINDEX(N'master.mdf', LOWER(physical_name)) - 1)
+                    WHEN CHARINDEX(N'master.mdf', LOWER(physical_name)) > 1
+                        THEN SUBSTRING(physical_name, 1, CHARINDEX(N'master.mdf', LOWER(physical_name)) - 1)
+                    ELSE N''
                 END
                 FROM master.sys.master_files
                 WHERE name = N'master';
@@ -60,19 +62,32 @@ public sealed class RemoteSqlBackupClient
         return val is not null && val != DBNull.Value ? val.ToString()!.Trim() : string.Empty;
     }
 
-    public async Task<SqlServerBackupContext> QueryServerContextAsync(SqlConnection conn, CancellationToken ct = default)
+    /// <summary>
+    /// Queries SQL Server host name, edition compression support, and allocated data size for
+    /// <paramref name="databaseName"/> via <c>master.sys.master_files</c> (works from any connection database context).
+    /// </summary>
+    public async Task<SqlServerBackupContext> QueryServerContextAsync(
+        SqlConnection conn,
+        string? databaseName = null,
+        CancellationToken ct = default)
     {
         const string sql = """
             SELECT
                 CAST(SERVERPROPERTY('MachineName') AS NVARCHAR(256)) AS MachineName,
                 CAST(SERVERPROPERTY('Edition') AS NVARCHAR(256)) AS Edition,
-                ISNULL((SELECT SUM(CAST(FILEPROPERTY(name, 'SpaceUsed') AS BIGINT)) * 8192 FROM sys.database_files WHERE type = 0), 0) AS UsedDataBytes;
+                ISNULL((
+                    SELECT SUM(CAST(size AS BIGINT)) * 8192
+                    FROM master.sys.master_files
+                    WHERE database_id = ISNULL(DB_ID(@dbName), DB_ID())
+                      AND type = 0
+                ), 0) AS UsedDataBytes;
             """;
 
         string machine = string.Empty, edition = string.Empty;
         long usedBytes = 0;
 
         await using var cmd = new SqlCommand(sql, conn);
+        cmd.Parameters.AddWithValue("@dbName", string.IsNullOrWhiteSpace(databaseName) ? DBNull.Value : databaseName.Trim());
         await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.SingleRow, ct).ConfigureAwait(false);
         if (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
@@ -97,11 +112,13 @@ public sealed class RemoteSqlBackupClient
         IProgress<BackupTransferProgress>? progress = null,
         CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(databaseName))
+            throw new ArgumentException("Database name cannot be empty.", nameof(databaseName));
         if (string.IsNullOrWhiteSpace(localTargetDir))
             throw new ArgumentException("Local target directory cannot be empty.", nameof(localTargetDir));
 
         Directory.CreateDirectory(localTargetDir);
-        var ctx = await QueryServerContextAsync(conn, ct).ConfigureAwait(false);
+        var ctx = await QueryServerContextAsync(conn, databaseName, ct).ConfigureAwait(false);
         var stagingDir = !string.IsNullOrWhiteSpace(_options.RemoteStagingDirectory)
             ? _options.RemoteStagingDirectory!
             : await GetDefaultBackupDirectoryAsync(conn, ct).ConfigureAwait(false);
@@ -110,39 +127,59 @@ public sealed class RemoteSqlBackupClient
             stagingDir = Path.GetTempPath();
 
         var safeDb = StripePlanner.SanitizeFileSegment(databaseName);
+        var safeBase = StripePlanner.SanitizeFileSegment(backupBaseFileName, fallback: safeDb);
         var runToken = Guid.NewGuid().ToString("N")[..10];
         bool wantCompression = _options.PreferCompression && ctx.SupportsCompression;
 
-        // 1. Local same-host fast path
-        if (ctx.IsLocalMachine)
+        long estBytes = StripePlanner.EstimateBackupBytes(ctx.UsedDataBytes, wantCompression);
+        int stripeCount = StripePlanner.CalculateStripeCount(estBytes);
+
+        // Local same-host fast path when staging directory is directly readable by this process
+        if (ctx.IsLocalMachine && Directory.Exists(stagingDir))
         {
             var tempPath = StripePlanner.CombineRemotePath(stagingDir, $"{safeDb}_tmp_{runToken}.bak");
-            var finalPath = Path.Combine(localTargetDir, $"{backupBaseFileName}.bak");
-            bool usedCompression = await ExecuteBackupWithCompressionFallbackAsync(conn, databaseName, [tempPath], wantCompression, ct).ConfigureAwait(false);
-
-            if (File.Exists(tempPath))
+            var finalPath = Path.Combine(localTargetDir, $"{safeBase}.bak");
+            try
             {
-                File.Copy(tempPath, finalPath, overwrite: true);
-                try { File.Delete(tempPath); } catch { /* ignore */ }
-                return new RemoteBackupTransferResult
+                bool usedCompression = await ExecuteBackupWithCompressionFallbackAsync(conn, databaseName, [tempPath], wantCompression, ct).ConfigureAwait(false);
+                if (File.Exists(tempPath))
                 {
-                    LocalBackupFiles = [finalPath],
-                    UsedRemoteSqlStream = false,
-                    UsedCompression = usedCompression
-                };
+                    File.Copy(tempPath, finalPath, overwrite: true);
+                    try { File.Delete(tempPath); } catch { /* ignore */ }
+                    return new RemoteBackupTransferResult
+                    {
+                        LocalBackupFiles = [finalPath],
+                        UsedRemoteSqlStream = false,
+                        UsedCompression = usedCompression
+                    };
+                }
+
+                // Local NTFS permissions denied direct read: stream the already-created single file if safe (<1.4 GiB)
+                if (stripeCount == 1)
+                {
+                    await StreamRemoteFileAsync(conn, tempPath, finalPath, 1, 1, progress, ct).ConfigureAwait(false);
+                    return new RemoteBackupTransferResult
+                    {
+                        LocalBackupFiles = [finalPath],
+                        UsedRemoteSqlStream = true,
+                        UsedCompression = usedCompression
+                    };
+                }
+            }
+            finally
+            {
+                await TryDeleteRemoteFilesAsync(conn, [tempPath]).ConfigureAwait(false);
             }
         }
 
-        // 2. Remote TCP 1433 streaming path with automatic striped sizing
-        long estBytes = StripePlanner.EstimateBackupBytes(ctx.UsedDataBytes, wantCompression);
-        int stripeCount = StripePlanner.CalculateStripeCount(estBytes);
+        // Remote TCP 1433 streaming path with automatic striped sizing
         var remotePaths = new List<string>(stripeCount);
         var localPaths = new List<string>(stripeCount);
 
         for (int i = 1; i <= stripeCount; i++)
         {
             remotePaths.Add(StripePlanner.CombineRemotePath(stagingDir, $"{safeDb}_tmp_{runToken}_P{i}of{stripeCount}.bak"));
-            localPaths.Add(Path.Combine(localTargetDir, StripePlanner.FormatStripeFileName(backupBaseFileName, i, stripeCount)));
+            localPaths.Add(Path.Combine(localTargetDir, StripePlanner.FormatStripeFileName(safeBase, i, stripeCount)));
         }
 
         try
@@ -151,9 +188,7 @@ public sealed class RemoteSqlBackupClient
             bool usedCompression = await ExecuteBackupWithCompressionFallbackAsync(conn, databaseName, remotePaths, wantCompression, ct).ConfigureAwait(false);
 
             for (int i = 0; i < stripeCount; i++)
-            {
                 await StreamRemoteFileAsync(conn, remotePaths[i], localPaths[i], i + 1, stripeCount, progress, ct).ConfigureAwait(false);
-            }
 
             _logger?.LogInformation("Streamed {Stripes} backup file(s) for {Db} via TCP 1433 (compression={Comp})", stripeCount, databaseName, usedCompression);
             return new RemoteBackupTransferResult
@@ -165,7 +200,8 @@ public sealed class RemoteSqlBackupClient
         }
         finally
         {
-            await TryDeleteRemoteFilesAsync(conn, remotePaths, ct).ConfigureAwait(false);
+            // Never pass caller's possibly-cancelled token into remote staging cleanup
+            await TryDeleteRemoteFilesAsync(conn, remotePaths).ConfigureAwait(false);
         }
     }
 
@@ -183,7 +219,7 @@ public sealed class RemoteSqlBackupClient
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 return true;
             }
-            catch (SqlException ex) when (ex.Number == 1844) // Compression not supported on edition
+            catch (SqlException ex) when (ex.Number == 1844)
             {
                 _logger?.LogWarning("SQL Server edition rejected BACKUP COMPRESSION; retrying uncompressed.");
             }
@@ -228,19 +264,20 @@ public sealed class RemoteSqlBackupClient
         }
     }
 
-    private static async Task TryDeleteRemoteFilesAsync(SqlConnection conn, IEnumerable<string> remotePaths, CancellationToken ct)
+    private static async Task TryDeleteRemoteFilesAsync(SqlConnection conn, IEnumerable<string> remotePaths)
     {
         foreach (var path in remotePaths)
         {
             try
             {
-                await using var cmd = new SqlCommand("EXEC master.sys.xp_delete_files @path;", conn);
+                if (conn.State != ConnectionState.Open) break;
+                await using var cmd = new SqlCommand("EXEC master.sys.xp_delete_files @path;", conn) { CommandTimeout = 30 };
                 cmd.Parameters.AddWithValue("@path", path);
-                await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await cmd.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
             }
             catch
             {
-                // Ignore cleanup failure if SQL Server lacks xp_delete_files permission
+                // Ignore cleanup failure when SQL Server lacks xp_delete_files or file was already removed
             }
         }
     }

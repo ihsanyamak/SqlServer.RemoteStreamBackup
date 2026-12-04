@@ -38,6 +38,7 @@ public sealed class RemoteStreamBackupTests
     {
         Assert.Equal(@"C:\SQL\Backup\db.bak", StripePlanner.CombineRemotePath(@"C:\SQL\Backup\", "db.bak"));
         Assert.Equal("/var/opt/mssql/backup/db.bak", StripePlanner.CombineRemotePath("/var/opt/mssql/backup/", "db.bak"));
+        Assert.DoesNotContain("..", StripePlanner.SanitizeFileSegment("../../evil\\db"));
     }
 
     [Fact]

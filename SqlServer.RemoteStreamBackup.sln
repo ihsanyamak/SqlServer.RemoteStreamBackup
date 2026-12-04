@@ -2,11 +2,11 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SqlServer.RemoteStreamBackup", "src\SqlServer.RemoteStreamBackup\SqlServer.RemoteStreamBackup.csproj", "{4A000001-0001-4000-8000-000000000001}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SqlServer.RemoteStreamBackup", "src\SqlServer.RemoteStreamBackup\SqlServer.RemoteStreamBackup.csproj", "{33B30992-227C-4D0F-8DDB-68D5B4968675}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RemoteBackup.Cli", "samples\RemoteBackup.Cli\RemoteBackup.Cli.csproj", "{4A000001-0002-4000-8000-000000000002}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RemoteBackup.Cli", "samples\RemoteBackup.Cli\RemoteBackup.Cli.csproj", "{E020DE94-9BCD-4B8D-922D-57279B642DA3}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SqlServer.RemoteStreamBackup.Tests", "tests\SqlServer.RemoteStreamBackup.Tests\SqlServer.RemoteStreamBackup.Tests.csproj", "{4A000001-0003-4000-8000-000000000003}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SqlServer.RemoteStreamBackup.Tests", "tests\SqlServer.RemoteStreamBackup.Tests\SqlServer.RemoteStreamBackup.Tests.csproj", "{46587B4A-5592-4B99-BC93-6FBCA154FE42}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -14,17 +14,17 @@ Global
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
-		{4A000001-0001-4000-8000-000000000001}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{4A000001-0001-4000-8000-000000000001}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{4A000001-0001-4000-8000-000000000001}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{4A000001-0001-4000-8000-000000000001}.Release|Any CPU.Build.0 = Release|Any CPU
-		{4A000001-0002-4000-8000-000000000002}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{4A000001-0002-4000-8000-000000000002}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{4A000001-0002-4000-8000-000000000002}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{4A000001-0002-4000-8000-000000000002}.Release|Any CPU.Build.0 = Release|Any CPU
-		{4A000001-0003-4000-8000-000000000003}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{4A000001-0003-4000-8000-000000000003}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{4A000001-0003-4000-8000-000000000003}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{4A000001-0003-4000-8000-000000000003}.Release|Any CPU.Build.0 = Release|Any CPU
+		{33B30992-227C-4D0F-8DDB-68D5B4968675}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{33B30992-227C-4D0F-8DDB-68D5B4968675}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{33B30992-227C-4D0F-8DDB-68D5B4968675}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{33B30992-227C-4D0F-8DDB-68D5B4968675}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E020DE94-9BCD-4B8D-922D-57279B642DA3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E020DE94-9BCD-4B8D-922D-57279B642DA3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E020DE94-9BCD-4B8D-922D-57279B642DA3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E020DE94-9BCD-4B8D-922D-57279B642DA3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{46587B4A-5592-4B99-BC93-6FBCA154FE42}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{46587B4A-5592-4B99-BC93-6FBCA154FE42}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{46587B4A-5592-4B99-BC93-6FBCA154FE42}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{46587B4A-5592-4B99-BC93-6FBCA154FE42}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

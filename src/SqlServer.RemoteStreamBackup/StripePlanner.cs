@@ -15,12 +15,9 @@ public static class StripePlanner
     /// <summary>Target size per stripe (~858 MiB) when multi-file striped backups are required.</summary>
     public const long DefaultTargetStripeBytes = 900_000_000L;
 
-    /// <summary>Hard safety ceiling (~1.81 GiB) before triggering striped fallback.</summary>
-    public const long HardOpenRowsetCeilingBytes = 1_950_000_000L;
-
     public const int MaxStripeCount = 32;
 
-    private static readonly Regex InvalidFileCharsRegex = new(@"[^A-Za-z0-9_\-\.]", RegexOptions.Compiled);
+    private static readonly Regex InvalidFileCharsRegex = new(@"[^A-Za-z0-9_\-]", RegexOptions.Compiled);
 
     /// <summary>Estimates backup byte size based on used data pages and edition compression support.</summary>
     public static long EstimateBackupBytes(long usedDataBytes, bool supportsCompression)
