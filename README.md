@@ -46,6 +46,16 @@ dotnet build --configuration Release
 dotnet test --configuration Release
 ```
 
+## Prerequisites & SQL Server Permissions
+
+- The SQL login used in the connection string requires **`BACKUP DATABASE`** permission on the target database (or `db_backupoperator` / `sysadmin`).
+- Streaming remote files over TCP 1433 via `OPENROWSET(BULK, SINGLE_BLOB)` requires **`ADMINISTER BULK OPERATIONS`** (or `sysadmin`) and read access for the SQL Server service account to its staging backup directory.
+- Automatic remote staging file cleanup uses `master.sys.xp_delete_files` (SQL Server 2019+); on older versions or restricted accounts, cleanup errors are safely ignored and logged.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Author
+
+Developed by [İhsan Yamak](https://github.com/ihsanyamak).
